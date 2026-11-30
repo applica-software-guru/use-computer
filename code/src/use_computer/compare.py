@@ -13,8 +13,9 @@ from __future__ import annotations
 import io
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 from pydantic import BaseModel, ConfigDict, Field
 
 from use_computer.coordinates import CoordinateSpace
@@ -47,6 +48,44 @@ PIXEL_DELTA = 16
 MIN_CHANGE_EXTENT = 16
 
 
+#: Half the length of the marker's arms, in actuation units -- scaled like a sprite would be.
+MARKER_ARM = 9
+
+
+class Pointer(BaseModel):
+    """Where the mouse pointer is, and what it looks like when the backend can say.
+
+    A backend reports this separately from the frame, because a pointer painted into the frame is
+    a pointer in what change detection compares -- twenty-odd pixels of `changed` for a click that
+    did nothing.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    x: int = Field(description="Position, in actuation units.")
+    y: int
+    sprite: bytes | None = Field(
+        default=None, repr=False, exclude=True, description="The cursor image, as an RGBA PNG."
+    )
+    hot_x: int = Field(default=0, description="The hot spot, in sprite pixels.")
+    hot_y: int = 0
+    sprite_scale: float = Field(
+        default=1.0, gt=0, description="Sprite pixels per actuation unit; a Retina cursor is 2."
+    )
+
+
+class Cursor(BaseModel):
+    """Where the pointer was drawn into a written picture."""
+
+    model_config = ConfigDict(frozen=True)
+
+    x: int = Field(description="In screenshot pixels of the uncropped screen.")
+    y: int
+    drawn: Literal["sprite", "marker"] = Field(
+        description="The real cursor image, or a crosshair because there was none to draw."
+    )
+
+
 class Screenshot(BaseModel):
     """A captured screen.
 
@@ -72,6 +111,9 @@ class Screenshot(BaseModel):
     height: int
     space: CoordinateSpace = CoordinateSpace.SCREENSHOT
     captured_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    cursor: Cursor | None = Field(
+        default=None, description="Where the pointer was drawn; None when it was not."
+    )
 
     def to_image(self) -> Image.Image:
         """Load the screenshot as a PIL image, from memory or from disk."""
@@ -134,7 +176,81 @@ def crop(
         space=shot.space,
         of=node_id,
         box=(left, top, right - left, bottom - top),
+        # Uncropped coordinates, deliberately: `box` and the cursor then share one space, and a
+        # crop that missed the pointer still says where it was.
+        cursor=shot.cursor,
     )
+
+
+def overlay_pointer(shot: Screenshot, pointer: Pointer, scale: float) -> Screenshot:
+    """Draw the pointer onto a copy of a frame, for the file that is about to be written.
+
+    The position is in actuation units and the frame in screenshot pixels, so it crosses the same
+    boundary `--of` does and for the same reason: unscaled on a HiDPI display it lands half-way to
+    the right place and looks plausible. The sprite is resized by the same ratio.
+
+    Pure: no backend calls, and the frame passed in is left alone -- that one is what `compare()`
+    sees. A pointer off this screen (another monitor) is not drawn and the frame comes back as is.
+    A sprite that cannot be drawn falls back to the marker; reading it must never fail a capture.
+    """
+    x = round(pointer.x * scale)
+    y = round(pointer.y * scale)
+    if not (0 <= x < shot.width and 0 <= y < shot.height):
+        return shot
+
+    image = shot.to_image().convert("RGB")
+    drawn: Literal["sprite", "marker"] = "marker"
+    if pointer.sprite is not None:
+        try:
+            _paste_sprite(image, pointer, scale, x, y)
+            drawn = "sprite"
+        except Exception:  # a sprite is a nicety; the position is the point
+            drawn = "marker"
+    if drawn == "marker":
+        _draw_marker(image, x, y, scale)
+
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return shot.model_copy(
+        update={"data": buffer.getvalue(), "cursor": Cursor(x=x, y=y, drawn=drawn)}
+    )
+
+
+def _paste_sprite(image: Image.Image, pointer: Pointer, scale: float, x: int, y: int) -> None:
+    sprite = Image.open(io.BytesIO(pointer.sprite or b"")).convert("RGBA")
+    ratio = scale / pointer.sprite_scale
+    hot_x, hot_y = pointer.hot_x, pointer.hot_y
+    if abs(ratio - 1.0) > 1e-3:
+        width = max(1, round(sprite.width * ratio))
+        height = max(1, round(sprite.height * ratio))
+        sprite = sprite.resize((width, height), Image.Resampling.LANCZOS)
+        hot_x, hot_y = round(hot_x * ratio), round(hot_y * ratio)
+    # The alpha channel is the mask: a cursor is mostly transparent.
+    image.paste(sprite, (x - hot_x, y - hot_y), sprite)
+
+
+def _draw_marker(image: Image.Image, x: int, y: int, scale: float) -> None:
+    """A crosshair, black under white, so it reads on any background.
+
+    Not an arrow. An arrow would claim a cursor shape nobody observed, and the shape is half of what
+    the pointer is in the picture for.
+    """
+    factor = max(scale, 1.0)
+    arm = round(MARKER_ARM * factor)
+    gap = round(2 * factor)
+    outline = max(3, round(3 * factor))
+    core = max(1, round(factor))
+    draw = ImageDraw.Draw(image)
+    segments = [
+        ((x - arm, y), (x - gap, y)),
+        ((x + gap, y), (x + arm, y)),
+        ((x, y - arm), (x, y - gap)),
+        ((x, y + gap), (x, y + arm)),
+    ]
+    for start, end in segments:
+        draw.line([start, end], fill=(0, 0, 0), width=outline)
+    for start, end in segments:
+        draw.line([start, end], fill=(255, 255, 255), width=core)
 
 
 def magnify(shot: Screenshot, factor: int) -> Screenshot:

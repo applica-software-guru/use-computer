@@ -17,7 +17,8 @@ from typing import Any
 
 from use_computer.actions import MouseButton, ScrollDirection
 from use_computer.backends.base import require
-from use_computer.compare import Screenshot
+from use_computer.backends.sprites import read_sprite
+from use_computer.compare import Pointer, Screenshot
 from use_computer.coordinates import CoordinateSpace, ScreenInfo, derive_scale
 from use_computer.errors import ActionFailedError, ConfigError, PermissionDeniedError
 from use_computer.keys import PYNPUT_KEYS, KeyCombo
@@ -85,6 +86,8 @@ class LocalBackend:
         return self._screen
 
     def screenshot(self) -> Screenshot:
+        # mss leaves the pointer out on every platform as long as `with_cursor` stays False, which
+        # is what change detection needs. The pointer is drawn later, onto a copy -- `pointer()`.
         monitor = self._sct.monitors[1]
         shot = self._sct.grab(monitor)
         image = _to_png(shot)
@@ -93,6 +96,25 @@ class LocalBackend:
             width=shot.width,
             height=shot.height,
             space=CoordinateSpace.SCREENSHOT,
+        )
+
+    def pointer(self) -> Pointer | None:
+        try:
+            x, y = self._mouse.position
+        except Exception:
+            return None
+        if x is None or y is None:
+            return None
+        sprite = read_sprite(self.screen_info().scale or 1.0)
+        if sprite is None:
+            return Pointer(x=round(x), y=round(y))
+        return Pointer(
+            x=round(x),
+            y=round(y),
+            sprite=sprite.png,
+            hot_x=sprite.hot_x,
+            hot_y=sprite.hot_y,
+            sprite_scale=sprite.scale,
         )
 
     # --- acting ------------------------------------------------------------------------------

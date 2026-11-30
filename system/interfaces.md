@@ -2,8 +2,8 @@
 title: "Interfaces"
 status: synced
 author: ""
-last-modified: "2026-10-06T00:00:00.000Z"
-version: "4.6"
+last-modified: "2026-11-30T00:00:00.000Z"
+version: "4.7"
 ---
 
 # Interfaces
@@ -27,6 +27,7 @@ use-computer type        (--text STR | --secret NAME) [--rate FLOAT]
 use-computer key         COMBO
 use-computer screenshot  [--out PATH] [--of NODE_ID] [--pad INT]
                          [--x INT --y INT] [--radius INT] [--zoom INT] [--window SCOPE]
+                         [--no-cursor]
 use-computer activate    --window SCOPE
 ```
 
@@ -45,6 +46,20 @@ into. See [coordinate-spaces.md](../product/features/coordinate-spaces.md) and
 needs a scale factor to become a real pixel, and that multiplication is exactly where a vision
 model gets a click wrong. `screenshot --x/--y[--zoom]` confirms or corrects the guess at (near)
 full resolution first, at the cost of one small image.
+
+`screenshot` draws the mouse pointer into the file it writes; `--no-cursor` leaves it out (the
+`screenshot-cursor` setting does the same for every capture). The pointer is drawn before any crop
+or zoom, at its position scaled into screenshot pixels. The text line ends with
+`cursor X,Y` — the position in screenshot pixels of the uncropped screen — and with `marker` when a
+crosshair was drawn because the backend could not supply the cursor image:
+
+```
+…/20261125T101500.120Z-screenshot.png 1920x1080 cursor 860,420
+…/20261125T101500.120Z-screenshot.png 1920x1080 cursor 860,420 marker
+```
+
+The `--verify` after-screenshot printed beneath an action's line carries the same suffix. No suffix
+means no pointer was drawn.
 
 `activate` is the only command whose target is a window rather than an element or a point. It
 succeeds when the window is already in front (a no-op), and fails naming the window when nothing in
@@ -185,7 +200,8 @@ consumer of this CLI is a model, and a Python API exists underneath for programs
       "screenshot": {
         "path": "/home/you/.local/share/use-computer/screenshots/20260904T103012.481Z-click.png",
         "width": 2560, "height": 1600, "space": "screenshot",
-        "captured_at": "2026-09-04T10:30:12.481Z"
+        "captured_at": "2026-09-04T10:30:12.481Z",
+        "cursor": {"x": 120, "y": 340, "drawn": "sprite"}
       },
       "tree": null,
       "matched": null,
@@ -200,6 +216,11 @@ The `action` field echoes what was requested, so an action given `--secret` echo
 `{"action": "type", "secret": "gh-token", "text": null}` — the name, and nothing else. The action
 never holds the credential at all: the store is read at the moment of sending, so there is no
 format, no verbosity and no error path under which the value reaches stdout, stderr or a log.
+
+`screenshot.cursor` is where the pointer was drawn, in screenshot pixels of the **uncropped**
+screen, and `drawn` says whether it is the real cursor image (`sprite`) or a crosshair (`marker`). It
+is `null` when no pointer was drawn: `--no-cursor`, `screenshot-cursor = false`, or a position that
+could not be read.
 
 `typed` carries how many characters were sent, which is what the text line reports for a secret in
 place of the text. `verify_skipped` is true when verification was in force and was refused.
@@ -527,6 +548,7 @@ class Backend(Protocol):
     name: str
     def screen_info(self) -> ScreenInfo: ...
     def screenshot(self) -> Screenshot: ...
+    def pointer(self) -> Pointer | None: ...
     def move(self, x: int, y: int) -> None: ...
     def click(self, x: int | None, y: int | None, button: MouseButton, count: int) -> None: ...
     def drag(self, from_x: int, from_y: int, to_x: int, to_y: int, button: MouseButton) -> None: ...
@@ -538,6 +560,12 @@ class Backend(Protocol):
 
 Coordinates crossing this boundary are always in **actuation** units — conversion happens above it.
 Construction raises `BackendNotAvailableError` naming the extra to install.
+
+`screenshot()` returns a frame **without** the pointer, on every backend. `pointer()` reports it
+separately: the position, and the cursor sprite when the backend can read one. It returns `None`
+only when the position cannot be read. Failing to read the sprite is never an error — the sprite is
+simply absent, and a marker is drawn in its place. The session calls `pointer()` immediately after
+`screenshot()`, so the two describe the same moment.
 
 ## Accessibility Protocol
 
@@ -634,6 +662,7 @@ typing-rate = 0.02
 tree-max-nodes = 400
 tree-depth = 20
 tree-fallback = true
+screenshot-cursor = true
 
 [profiles.laptop]
 backend = "local"

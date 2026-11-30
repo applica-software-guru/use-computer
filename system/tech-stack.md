@@ -2,8 +2,8 @@
 title: "Tech Stack"
 status: synced
 author: ""
-last-modified: "2026-09-17T00:00:00.000Z"
-version: "1.9"
+last-modified: "2026-11-30T00:00:00.000Z"
+version: "2.0"
 ---
 
 # Tech Stack
@@ -46,8 +46,11 @@ this package supports, so there is no build step to fail and nobody is left with
 
 Backends are optional extras, imported lazily, so the package installs without them.
 
-- **`local`** — `pynput >= 1.8` (input), `mss >= 10` (capture).
-  Not pyautogui: its last release, 0.9.54, dates from 2023.
+- **`local`** — `pynput >= 1.8` (input), `mss >= 10` (capture), and on darwin
+  `pyobjc-framework-Cocoa >= 10` for `NSCursor`, the cursor image drawn into screenshots. It is
+  already pulled in by `tree` on macOS; listing it in `local` too means a local-only install still
+  gets the real cursor rather than the marker. Windows and Linux read the cursor through `ctypes`
+  and need nothing extra. Not pyautogui: its last release, 0.9.54, dates from 2023.
 - **`vnc`** — `vncdotool >= 1.3`, which provides move, click, key, type and capture over RFB.
 - **`tree`** — the accessibility bindings, one per platform behind a `sys_platform` marker:
 

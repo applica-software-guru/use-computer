@@ -294,6 +294,10 @@ class ScreenshotAction(BaseAction):
         description="Magnify the crop by this factor. Needs `--of` or `--x`/`--y` -- there is "
         "nothing to zoom into on a full screenshot.",
     )
+    cursor: bool | None = Field(
+        default=None,
+        description="Draw the pointer into the picture. None defers to `screenshot-cursor`.",
+    )
 
     @model_validator(mode="after")
     def _one_crop(self) -> ScreenshotAction:

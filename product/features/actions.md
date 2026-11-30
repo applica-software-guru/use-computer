@@ -2,8 +2,8 @@
 title: "Actions"
 status: synced
 author: ""
-last-modified: "2026-09-17T00:00:00.000Z"
-version: "2.1"
+last-modified: "2026-11-30T00:00:00.000Z"
+version: "2.2"
 ---
 
 # Actions
@@ -143,6 +143,44 @@ than having a megabyte of base64 poured into its context by a batch it did not t
 `screenshot --out PATH` writes there. Without `--out` it writes into the configured screenshot
 directory under a name that sorts and does not collide.
 
+### The pointer is in the picture
+
+```bash
+use-computer screenshot                 # the pointer is in the picture
+use-computer screenshot --no-cursor     # it is not
+```
+
+Every picture the tool writes shows the mouse pointer: a bare `screenshot`, `--of`, `--x/--y`, the
+`--verify` after-screenshot and the tree fallback capture. An agent needs it for two things:
+
+- **Where it is.** After a coordinate click, the pointer in the after-screenshot is the cheapest
+  check of where the click actually went. A click that landed somewhere other than intended shows
+  up in the next picture instead of three steps later.
+- **What it is over.** The cursor's shape is information the tree often lacks: a hand over
+  something clickable, an I-beam over editable text, a resize arrow on a border, a busy spinner
+  while an application is still working. With no tree at all it is often the *only* signal that
+  the thing under the pointer will react.
+
+The pointer is drawn into the image **when the file is written**, never into the frame change
+detection compares — see [change-detection.md](change-detection.md). It is drawn at its position
+converted from actuation units to screenshot pixels with the screen's `scale` (the same boundary
+`--of` crosses, for the same reason), and the cursor image is scaled the same way. It is drawn
+**before** any crop or zoom: with `--zoom` it is magnified along with everything else, and a crop
+that does not contain the pointer simply does not show it.
+
+Where the backend can supply the real cursor image, that is what is drawn. Where it cannot, a
+**marker** is drawn instead: a small, high-contrast crosshair centred on the position. Not a fake
+arrow — an arrow would claim a cursor shape nobody observed, and the shape is half of what the
+pointer is for. A `marker` says where the pointer is and nothing about what it is over. See
+[backends.md](backends.md) for which backend supplies what.
+
+`--no-cursor`, or the `screenshot-cursor` setting (see [configuration.md](configuration.md)), turns
+it off: for pixel-for-pixel comparison against a reference image, or a capture that will be shown to
+a person.
+
+The tool never moves the pointer out of the way to get a "clean" picture. That would be an action
+the agent did not ask for, on a machine where the local backend already drives the real pointer.
+
 ### `screenshot --of NODE_ID` crops to one element
 
 The tree knows exactly *where* something is; sometimes only *what* is missing — a placeholder an
@@ -209,8 +247,14 @@ type 40 chars (secret gh-token) — 812 ms
 drag (666, 660) → (666, 545) — 665 ms
 move (666, 660) — 101 ms
 activated window 'albero.png ~ Line' 0/37/0 — 210 ms
-screenshot …/20260905T115147.490Z-screenshot.png 1920x1080
+screenshot …/20260905T115147.490Z-screenshot.png 1920x1080 cursor 860,420
+screenshot …/20260905T115147.490Z-screenshot.png 1920x1080 cursor 860,420 marker
 ```
+
+A written picture says where the pointer was drawn, in screenshot pixels of the **uncropped**
+screen, and `marker` when it was the crosshair rather than the real cursor. Nothing is said when no
+pointer was drawn — `--no-cursor`, or a position that could not be read. The `--verify`
+after-screenshot beneath an action's line carries the same suffix.
 
 The line is the only record of an action that cannot be read back off the screen. `key` without
 its combination, `type` without its text, a `drag` with one of its two points, a coordinate click

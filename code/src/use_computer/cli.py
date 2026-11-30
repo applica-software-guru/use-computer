@@ -408,7 +408,7 @@ def _text_lines(result: Any) -> str:
             if shot.zoom is not None:
                 # `box`'s size is the pre-zoom crop; width/height is what the file now holds.
                 where += f" zoom {shot.zoom}x -> {shot.width}x{shot.height}"
-            chunks.append(f"{_shorten(shot.path, folder)}{where}")
+            chunks.append(f"{_shorten(shot.path, folder)}{where}{_cursor(shot)}")
             continue
         if item.action.action == "activate" and item.activated:
             chunks.append(
@@ -444,10 +444,23 @@ def _text_lines(result: Any) -> str:
         if item.screenshot is not None and item.screenshot.path is not None:
             # Already captured and already paid for. Saying where saves the agent asking again,
             # which is the whole reason verify writes it down.
-            chunks.append(f"  {_shorten(item.screenshot.path, folder)}")
+            chunks.append(f"  {_shorten(item.screenshot.path, folder)}{_cursor(item.screenshot)}")
 
     chunks.append(_summary(result, folder))
     return "\n".join(chunks)
+
+
+def _cursor(shot: Any) -> str:
+    """Where the pointer was drawn, so the agent can check a click against it without looking.
+
+    `marker` is said, never implied: a crosshair carries the position and nothing about the shape,
+    and an agent reading a hand into it would be reading something nobody observed.
+    """
+    cursor = getattr(shot, "cursor", None)
+    if cursor is None:
+        return ""
+    suffix = f" cursor {cursor.x},{cursor.y}"
+    return suffix + " marker" if cursor.drawn == "marker" else suffix
 
 
 def _payload(item: Any) -> str:
@@ -821,6 +834,9 @@ def screenshot(
         ),
     ] = None,
     window: WindowOption = None,
+    no_cursor: Annotated[
+        bool, typer.Option("--no-cursor", help="Leave the mouse pointer out of the picture.")
+    ] = False,
     use: UseOption = None,
     format: FormatOption = OutputFormat.TEXT,
     verbose: VerboseOption = 0,
@@ -837,6 +853,7 @@ def screenshot(
             radius=radius,
             zoom=zoom,
             window=TreeScope.parse(window),
+            cursor=False if no_cursor else None,
         )
     except Exception as exc:
         _err.print(f"[red]error:[/red] {exc}")

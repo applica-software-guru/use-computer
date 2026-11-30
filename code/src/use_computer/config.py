@@ -93,6 +93,11 @@ class Settings(BaseSettings):
     tree_fallback: bool = Field(
         default=True, description="Capture a screenshot when the tree cannot answer."
     )
+    screenshot_cursor: bool = Field(
+        default=True,
+        description="Draw the mouse pointer into every picture written. Never into what "
+        "change detection compares.",
+    )
 
 
 #: Scalar settings, usable at the top level of the config file and inside a profile.
@@ -630,7 +635,9 @@ def write_initial_config(
 
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off"}
-_BOOL_FIELDS = frozenset({"verify", "dry_run", "allow_local", "continue_on_error"})
+_BOOL_FIELDS = frozenset(
+    {"verify", "dry_run", "allow_local", "continue_on_error", "screenshot_cursor"}
+)
 _PATH_FIELDS = frozenset({"screenshot_dir"})
 _FLOAT_FIELDS = frozenset({"delay", "typing_rate", "verify_threshold", "scale"})
 

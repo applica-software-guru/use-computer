@@ -44,7 +44,9 @@ dependencies = [
 [project.optional-dependencies]
 # Backends are optional extras, imported lazily, so the package installs without them.
 # pyautogui is deliberately not used: its last release (0.9.54) dates from 2023.
-local = ["pynput>=1.8", "mss>=10"]
+# Cocoa gives NSCursor, the cursor image drawn into screenshots. `tree` already pulls it in on macOS;
+# listing it here too means a local-only install draws the real cursor rather than the marker.
+local = ["pynput>=1.8", "mss>=10", "pyobjc-framework-Cocoa>=10; sys_platform == 'darwin'"]
 vnc = ["vncdotool>=1.3"]
 # Reading and operating the UI tree. One binding per platform, behind a marker.
 #
@@ -113,6 +115,7 @@ module = [
     "mss.*",
     "vncdotool.*",
     "ApplicationServices.*",
+    "AppKit.*",
     "Quartz.*",
     "gi.*",
     "Xlib.*",

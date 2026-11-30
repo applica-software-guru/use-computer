@@ -13,7 +13,7 @@ from types import ModuleType
 from typing import Protocol, runtime_checkable
 
 from use_computer.actions import MouseButton, ScrollDirection
-from use_computer.compare import Screenshot
+from use_computer.compare import Pointer, Screenshot
 from use_computer.coordinates import ScreenInfo
 from use_computer.errors import BackendNotAvailableError
 from use_computer.keys import KeyCombo
@@ -29,7 +29,18 @@ class Backend(Protocol):
         """Report this backend's own coordinate spaces and screen size."""
 
     def screenshot(self) -> Screenshot:
-        """Capture the current screen."""
+        """Capture the current screen, **without** the pointer -- on every backend.
+
+        The frames change detection compares must not contain it: moving the pointer is enough
+        of a change, by itself, to report `changed` for a click that did nothing.
+        """
+
+    def pointer(self) -> Pointer | None:
+        """Where the pointer is now, and its sprite when this backend can read one.
+
+        None only when the position cannot be read. Failing to read the sprite is never an error:
+        the sprite is absent and a marker is drawn instead.
+        """
 
     def move(self, x: int, y: int) -> None: ...
 

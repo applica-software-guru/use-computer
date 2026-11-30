@@ -2,11 +2,18 @@
 
 Opening the connection dominates the cost of a single action, which is why a run performs a
 whole batch over one connection. This class holds that connection open until it is closed.
+
+The pointer. vncdotool on its own does not ask for the RFB cursor pseudo-encoding, so the server
+paints the pointer into the framebuffer -- and it ends up in both frames `verify` compares. Asking
+for the encoding is what makes the server stop; vncdotool's `nocursor` asks for it and then throws
+the shape away. The client here asks the same way and keeps the shape instead, without ever
+painting it: `pointer()` hands it over and the session draws it onto the written file only.
 """
 
 from __future__ import annotations
 
 import contextlib
+import io
 import tempfile
 import time
 from pathlib import Path
@@ -14,7 +21,7 @@ from typing import Any
 
 from use_computer.actions import MouseButton, ScrollDirection
 from use_computer.backends.base import require
-from use_computer.compare import Screenshot
+from use_computer.compare import Pointer, Screenshot
 from use_computer.coordinates import CoordinateSpace, ScreenInfo
 from use_computer.errors import ActionFailedError, ConfigError
 from use_computer.keys import VNC_KEYS, KeyCombo
@@ -53,14 +60,22 @@ class VNCBackend:
             )
         self._explicit_scale = scale
         self._screen: ScreenInfo | None = None
+        #: RFB has no message reporting where the pointer is, so the only position known is the
+        #: one this connection last sent. None until something in the run has moved it.
+        self._position: tuple[int, int] | None = None
         if client is not None:
             self._client = client
             self._api = None
             return
         api = require("vncdotool.api", backend=self.name, extra="vnc")
+        client_module = require("vncdotool.client", backend=self.name, extra="vnc")
         self._api = api
         # vncdotool addresses a server as host::port.
-        self._client = api.connect(f"{host}::{port}", password=password)
+        self._client = api.connect(
+            f"{host}::{port}",
+            password=password,
+            factory_class=_pointer_free_factory(client_module),
+        )
 
     # --- reporting ---------------------------------------------------------------------------
 
@@ -89,10 +104,32 @@ class VNCBackend:
             data=data, width=width, height=height, space=CoordinateSpace.SCREENSHOT
         )
 
+    def pointer(self) -> Pointer | None:
+        if self._position is None:
+            return None
+        x, y = self._position
+        protocol = getattr(self._client, "protocol", None)
+        shape = getattr(protocol, "use_computer_cursor", None)
+        if not isinstance(shape, tuple) or len(shape) != 3:
+            return Pointer(x=x, y=y)
+        png, hot_x, hot_y = shape
+        if not isinstance(png, bytes):
+            return Pointer(x=x, y=y)
+        return Pointer(
+            x=x,
+            y=y,
+            sprite=png,
+            hot_x=int(hot_x),
+            hot_y=int(hot_y),
+            # The shape is in framebuffer pixels, which are the screenshot's.
+            sprite_scale=self.screen_info().scale or 1.0,
+        )
+
     # --- acting ------------------------------------------------------------------------------
 
     def move(self, x: int, y: int) -> None:
         self._client.mouseMove(x, y)
+        self._position = (x, y)
 
     def click(self, x: int | None, y: int | None, button: MouseButton, count: int) -> None:
         if x is not None and y is not None:
@@ -152,9 +189,45 @@ class VNCBackend:
             self._client.disconnect()
 
 
-def _open(data: bytes) -> Any:
-    import io
+def _pointer_free_factory(client_module: Any) -> Any:
+    """A vncdotool factory whose client asks for the cursor shape, keeps it, and never paints it.
 
+    Built here rather than at module level because vncdotool is imported only when the backend is.
+    """
+    from PIL import Image
+
+    class _Client(client_module.VNCDoToolClient):  # type: ignore[misc]
+        use_computer_cursor: tuple[bytes, int, int] | None = None
+
+        def updateCursor(  # noqa: N802 - vncdotool's name
+            self, x: int, y: int, width: int, height: int, image: bytes, mask: bytes
+        ) -> None:
+            # Runs on the reactor thread: an exception here would take the connection down, and
+            # a cursor shape is never worth that.
+            try:
+                if not width or not height:
+                    self.use_computer_cursor = None
+                    return
+                rgb = Image.frombytes("RGB", (width, height), image, "raw", self._image_mode)
+                alpha = Image.frombytes("1", (width, height), mask).convert("L")
+                sprite = rgb.convert("RGBA")
+                sprite.putalpha(alpha)
+                buffer = io.BytesIO()
+                sprite.save(buffer, format="PNG")
+                self.use_computer_cursor = (buffer.getvalue(), x, y)
+            except Exception:
+                self.use_computer_cursor = None
+
+    class _Factory(client_module.VNCDoToolFactory):  # type: ignore[misc]
+        protocol = _Client
+        # Requests the cursor pseudo-encoding, which is what stops the server painting the
+        # pointer into the framebuffer -- and stops vncdotool painting the shape it receives.
+        nocursor = True
+
+    return _Factory
+
+
+def _open(data: bytes) -> Any:
     from PIL import Image
 
     return Image.open(io.BytesIO(data))

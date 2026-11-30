@@ -2,8 +2,8 @@
 title: "Entities"
 status: synced
 author: ""
-last-modified: "2026-09-17T00:00:00.000Z"
-version: "3.3"
+last-modified: "2026-11-30T00:00:00.000Z"
+version: "3.4"
 ---
 
 # Entities
@@ -145,7 +145,8 @@ A discriminated union on `action`, with one variant per member of the action set
 `ScrollAction`, `TypeAction`, `KeyAction`, `ScreenshotAction` (which also carries `of`, `pad` and
 `window` for cropping to an element, `x`, `y` and `radius` for cropping to a point instead, and
 `zoom` to magnify either crop -- `x`/`y` and `of` are mutually exclusive, and `zoom` requires one
-of them),
+of them -- and `cursor: bool | None`, which draws the pointer or not for this capture; `None`
+defers to the `screenshot-cursor` setting),
 `TreeAction`, `FocusAction`,
 `ToggleAction`, `ExpandAction`, `CollapseAction`, `SelectAction`, `SetValueAction`,
 `ShowMenuAction`, `WindowsAction`, `ActivateAction`.
@@ -187,9 +188,24 @@ the file actually written, so after a zoom they are `box`'s size times `zoom`. R
 screenshot-space point from one read off a zoomed image is `box`'s origin plus the local point
 divided by `zoom`.
 
+`cursor: Cursor | None` is where the pointer was drawn into the file: `x`, `y` in screenshot pixels
+of the **uncropped** screen, so a crop or a zoom does not move it, and
+`drawn: "sprite" | "marker"`. `None` when no pointer was drawn.
+
 A screenshot that has been surfaced to the caller always has a path: it is a file. `data` is held
 in memory only while a comparison needs it, is never serialised, and never crosses the JSON
 boundary.
+
+### Pointer *(frozen)*
+
+What a backend's `pointer()` reports: `x`, `y` in **actuation** units, and optionally the cursor
+`sprite` (RGBA PNG bytes, never serialised) with its hot spot `hot_x`, `hot_y` in sprite pixels and
+`sprite_scale`, the sprite's pixels per actuation unit — a Retina cursor is 2. Drawing converts the
+position with the screen's `scale` and resizes the sprite by `scale / sprite_scale`, so on a HiDPI
+display neither lands half-way to the right place. No sprite means a marker is drawn.
+
+`overlay_pointer(shot, pointer, scale) -> Screenshot` in the compare module draws it: a pure
+function on a copy of the frame, alongside `crop()` and `magnify()`.
 
 ### ChangeReport
 
@@ -239,7 +255,8 @@ fields (`host`, `port`, `password` for vnc; `allow_local` for local) and an opti
 
 ### Settings
 
-The pydantic-settings model, env prefix `USE_COMPUTER`. Holds the resolved configuration plus, for
+The pydantic-settings model, env prefix `USE_COMPUTER`. `screenshot_cursor: bool = True` draws the
+pointer into every written picture. Holds the resolved configuration plus, for
 each field, the **layer** it came from — which is what `config show` prints.
 
 ### StoredSecret

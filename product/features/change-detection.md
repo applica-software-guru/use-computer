@@ -2,8 +2,8 @@
 title: "Change Detection"
 status: synced
 author: ""
-last-modified: "2026-09-05T12:40:00.000Z"
-version: "2.0"
+last-modified: "2026-11-30T00:00:00.000Z"
+version: "2.1"
 ---
 
 # Change Detection
@@ -44,6 +44,19 @@ convenient to compute:
   2x8 and stays noise; a 200x4 stroke and a 16x16 checkbox are changes.
 - The box is therefore computed **before** the verdict, not after it. It is what decides, and it
   is the only part of this an agent can act on.
+
+### The compared frames never contain the pointer
+
+Moving the pointer is, by itself, a change of twenty-odd pixels — enough to clear the 16-pixel
+floor. If the pointer were in the compared frames, a click that did nothing would report `changed`
+just because the pointer moved onto the button, which is the one answer this feature exists to get
+right.
+
+So every backend captures **without** the pointer, and the pointer is drawn onto a copy only for
+the file that is written (see [actions.md](actions.md)). Comparison always runs on pointer-free
+frames, and the frame carried from one action to the next in a batch is the pointer-free one, not
+the picture that was written. This holds on VNC too, where the server would otherwise paint the
+pointer into the framebuffer itself.
 
 ## What it prints
 

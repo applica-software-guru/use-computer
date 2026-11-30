@@ -2,8 +2,8 @@
 title: "Configuration"
 status: synced
 author: ""
-last-modified: "2026-10-06T00:00:00.000Z"
-version: "2.4"
+last-modified: "2026-11-30T00:00:00.000Z"
+version: "2.5"
 ---
 
 # Configuration
@@ -218,6 +218,12 @@ picture.
 
 Files are named by capture time and action, `20260904T103012.481Z-click.png`, so they sort and do
 not collide.
+
+`screenshot-cursor` (default `true`) draws the mouse pointer into every picture the tool writes —
+see [actions.md](actions.md). Set it to `false` for a run or a profile that never wants it:
+pixel-for-pixel comparison against a reference image, or captures that will be shown to a person.
+`screenshot --no-cursor` turns it off for one capture. It never affects change detection, which
+compares pointer-free frames either way.
 
 ## Getting rid of them
 

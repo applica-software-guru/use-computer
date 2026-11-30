@@ -41,7 +41,14 @@ from use_computer.actions import (
     with_default_space,
 )
 from use_computer.backends import Backend, create_backend
-from use_computer.compare import ChangeReport, Screenshot, compare, crop, magnify
+from use_computer.compare import (
+    ChangeReport,
+    Screenshot,
+    compare,
+    crop,
+    magnify,
+    overlay_pointer,
+)
 from use_computer.config import (
     PROJECT_DIR,
     BackendProfile,
@@ -274,6 +281,9 @@ class Session:
         #: touches an accessibility API -- and never pays for one that is not installed.
         self._provider_instance = provider
         self._provider_built = provider is not None
+        #: The last pointer-free after-frame `verify` captured. What the next action compares
+        #: against -- never the written picture, which has the pointer drawn into it.
+        self._last_frame: Screenshot | None = None
 
     @classmethod
     def from_profile(
@@ -343,7 +353,7 @@ class Session:
 
             result = self._run_one(action, before=before, verify=verify, skipped=skipped)
             results.append(result)
-            carried = result.screenshot if verify else None
+            carried = self._last_frame if verify else None
 
             if not result.ok:
                 failed_index = index
@@ -381,6 +391,7 @@ class Session:
         typed: int | None = None
         performed = False
         error: ErrorInfo | None = None
+        self._last_frame = None
 
         try:
             target, origin = resolve(action, self._screen)
@@ -422,15 +433,22 @@ class Session:
 
             if verify and performed:
                 after = self._safe_screenshot()
+                # The pointer is read right after the frame, before the comparison spends any
+                # time: a pointer read later can belong to a moment the picture does not show.
+                pictured = (
+                    self._overlay(after, settings.screenshot_cursor) if after is not None else None
+                )
+                self._last_frame = after
                 if before is not None and after is not None:
+                    # Both frames pointer-free: a pointer moving onto a button is not a change.
                     change = compare(before, after, settings.verify_threshold)
                 if isinstance(action, ScreenshotAction):
                     # The action already captured and wrote one; do not write it twice.
                     pass
-                elif after is not None:
+                elif pictured is not None:
                     # The capture is paid for either way. Writing it down is what saves the
                     # calling agent a round trip for a screen it already has.
-                    screenshot = after.write_to(
+                    screenshot = pictured.write_to(
                         self._screenshot_path(action.action)
                     )
         except UseComputerError as exc:
@@ -824,13 +842,20 @@ class Session:
         shot = self._safe_screenshot()
         if shot is None:
             return None
+        shot = self._overlay(shot, self._settings.screenshot_cursor)
         try:
             return shot.write_to(self._screenshot_path(label))
         except OSError:
             return None
 
     def _capture(self, action: ScreenshotAction) -> Screenshot:
+        """Capture, draw the pointer, crop, magnify, write -- in that order.
+
+        The pointer goes on before the crop so that `box` and the pointer agree on one coordinate
+        space, and before the zoom so that it is magnified along with everything else.
+        """
         label = "screenshot"
+        cursor = action.cursor if action.cursor is not None else self._settings.screenshot_cursor
         if action.of is not None:
             # Before the capture, not after it. The tree says where a node is; it says nothing
             # about what is drawn on top. Cropping a desktop capture at those coordinates while
@@ -839,7 +864,10 @@ class Session:
             # signal at all, in the step whose whole job is to be the trustworthy one.
             self._activate(action.window)
             shot = self._crop_to_node(
-                self._backend.screenshot(), action.of, action.window, action.pad
+                self._overlay(self._backend.screenshot(), cursor),
+                action.of,
+                action.window,
+                action.pad,
             )
             label = "node"
         elif action.x is not None and action.y is not None:
@@ -847,10 +875,13 @@ class Session:
             # in -- `window` on this action only scopes `of`. A point crop captures whatever is
             # in front right now, exactly like a plain screenshot; bring a window forward first
             # with `activate` if that is not what is already on screen.
-            shot = crop(self._backend.screenshot(), _point_box(action.x, action.y, action.radius))
+            shot = crop(
+                self._overlay(self._backend.screenshot(), cursor),
+                _point_box(action.x, action.y, action.radius),
+            )
             label = "region"
         else:
-            shot = self._backend.screenshot()
+            shot = self._overlay(self._backend.screenshot(), cursor)
         if action.zoom is not None:
             shot = magnify(shot, action.zoom)
             label = "zoom"
@@ -899,6 +930,26 @@ class Session:
             ensure_gitignore(self._screenshot_dir.parent)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%f")[:-3] + "Z"
         return self._screenshot_dir / f"{stamp}-{label}.png"
+
+    def _overlay(self, shot: Screenshot, enabled: bool) -> Screenshot:
+        """The frame with the pointer drawn on a copy, or the frame as it was.
+
+        Call it immediately after the capture. Nothing here may fail the action: an unreadable
+        pointer, or a scale that is unknown (so the position cannot be placed honestly), leaves
+        the picture without one and `cursor` null.
+        """
+        if not enabled or self._screen.scale is None:
+            return shot
+        try:
+            pointer = self._backend.pointer()
+        except Exception:
+            return shot
+        if pointer is None:
+            return shot
+        try:
+            return overlay_pointer(shot, pointer, self._screen.scale)
+        except Exception:
+            return shot
 
     def _safe_screenshot(self) -> Screenshot | None:
         """Change detection is advisory; a capture that fails must not fail the action."""

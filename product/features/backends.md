@@ -2,8 +2,8 @@
 title: "Backends"
 status: synced
 author: ""
-last-modified: "2026-09-10T00:00:00.000Z"
-version: "1.5"
+last-modified: "2026-11-30T00:00:00.000Z"
+version: "1.6"
 ---
 
 # Backends
@@ -75,16 +75,47 @@ extra that would not help — a wrong install line costs every new user their fi
 On a vnc profile, `tree` and every element-addressed action fail immediately with that error and
 the agent uses coordinates. No emulation, no pretending.
 
+## The pointer
+
+Screenshots show the mouse pointer (see [actions.md](actions.md)), and every backend supplies it the
+same way: its frames never contain the pointer, and `pointer()` reports it separately as a
+**position** in actuation units plus, when it can, the **cursor sprite** — an RGBA image and its hot
+spot. The tool draws it onto the written file; a backend never paints it into a frame, because a
+pointer in the frame is a pointer in what change detection compares.
+
+| Where | Sprite from | Extra dependency |
+| --- | --- | --- |
+| local, macOS | `NSCursor.currentSystemCursor()` — image and `hotSpot` | `pyobjc-framework-Cocoa`, in the `local` extra on darwin |
+| local, Windows | `GetCursorInfo` + `GetIconInfo`, rendered with `DrawIconEx` through `ctypes` | none |
+| local, Linux (X11) | XFixes `GetCursorImage` through `ctypes` | none |
+| vnc | the cursor shape the server sends (RFB cursor pseudo-encoding) | none |
+
+When the sprite cannot be had — Wayland, a VNC server that does not send a cursor shape, a missing
+optional dependency, or any error while reading it — a **marker** is drawn instead. Reading the
+sprite never fails an action. Only a position that cannot be read at all leaves the pointer out of
+the picture.
+
+Capture on `local` goes through `mss`, whose own `with_cursor` is deliberately **not** used: it
+paints the pointer into the frame itself, which is exactly what change detection cannot tolerate,
+and it is honoured on Linux only.
+
+**On VNC the tool asks the server for the cursor shape**, which is also what tells a server to stop
+painting the pointer into the framebuffer. vncdotool on its own does not ask, so the server painted
+it, and it was baked into both frames `verify` compared. RFB has no message that reports where the
+pointer is, so the position on VNC is the one this connection last sent: a screenshot taken before
+anything in the run has moved the pointer shows none.
+
 ## One interface
 
-Every backend implements a runtime-checkable `Protocol` covering `screenshot`, `move`, `click`,
-`drag`, `scroll`, `type_text` and `key`, plus reporting its own coordinate space and screen size.
+Every backend implements a runtime-checkable `Protocol` covering `screenshot`, `pointer`, `move`,
+`click`, `drag`, `scroll`, `type_text` and `key`, plus reporting its own coordinate space and screen
+size.
 
 Backends are **optional extras, imported lazily**, so the package installs without them:
 
 ```bash
 pip install use-computer-cli            # no backend
-pip install "use-computer-cli[local]"   # pynput + mss
+pip install "use-computer-cli[local]"   # pynput + mss (+ pyobjc-framework-Cocoa on macOS)
 pip install "use-computer-cli[vnc]"     # vncdotool
 ```
 

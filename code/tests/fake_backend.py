@@ -13,7 +13,7 @@ from typing import Any
 from PIL import Image
 
 from use_computer.actions import MouseButton, ScrollDirection
-from use_computer.compare import Screenshot
+from use_computer.compare import Pointer, Screenshot
 from use_computer.coordinates import CoordinateSpace, ScreenInfo
 from use_computer.keys import KeyCombo
 
@@ -41,6 +41,13 @@ class FakeBackend:
     colours: list[tuple[int, int, int]] = field(
         default_factory=lambda: [(0, 0, 0), (0, 0, 0)]
     )
+    #: What `pointer()` reports. None means the position cannot be read.
+    pointer_at: Pointer | None = None
+    #: Each capture moves the pointer to the next of these, if given -- the pointer moving while
+    #: nothing else on screen does.
+    pointer_path: list[Pointer] = field(default_factory=list)
+    #: Raise from `pointer()`, to prove a failure there never fails the action.
+    pointer_fails: bool = False
     _captures: int = 0
 
     def screen_info(self) -> ScreenInfo:
@@ -54,6 +61,8 @@ class FakeBackend:
 
     def screenshot(self) -> Screenshot:
         colour = self.colours[min(self._captures, len(self.colours) - 1)]
+        if self.pointer_path:
+            self.pointer_at = self.pointer_path[min(self._captures, len(self.pointer_path) - 1)]
         self._captures += 1
         return Screenshot(
             data=png(self.screenshot_width, self.screenshot_height, colour),
@@ -61,6 +70,11 @@ class FakeBackend:
             height=self.screenshot_height,
             space=CoordinateSpace.SCREENSHOT,
         )
+
+    def pointer(self) -> Pointer | None:
+        if self.pointer_fails:
+            raise RuntimeError("fake backend cannot read the pointer")
+        return self.pointer_at
 
     def _record(self, name: str, payload: Any) -> None:
         if self.fail_on == name:

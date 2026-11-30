@@ -341,6 +341,34 @@ Zooming costs one more small image, not another vision round trip through ui-loc
 crop yourself before spending the click. Reserve a second ui-locator call for a target you still
 cannot place after looking closer.
 
+## Read the pointer in the picture
+
+Every screenshot the tool writes shows the mouse pointer, and the line says where it was drawn:
+
+```
+…/20261125T101500.120Z-click.png 1920x1080 cursor 860,420
+…/20261125T101500.120Z-click.png 1920x1080 cursor 860,420 marker
+```
+
+Two things to read off it, both free once you are looking at the picture anyway:
+
+- **Where the click went.** After a coordinate click with `--verify`, the pointer in the
+  after-screenshot is where the click actually landed. If it is not on what you aimed at, that is
+  the miss — correct the coordinate now, not three steps later when the screen stops making sense.
+  `cursor X,Y` is in screenshot pixels of the whole screen, the same space you click in.
+- **What it is over.** The cursor's shape is a signal the tree often lacks: a hand over something
+  clickable, an I-beam over editable text, a resize arrow on a border, a spinner while an
+  application is still busy — wait before acting on a busy one. With no tree at all, it is often
+  the only sign that the thing under the pointer will react.
+
+`marker` means the backend could not supply the real cursor image and a crosshair was drawn at the
+position instead. It tells you **where** the pointer is and **nothing** about its shape — do not
+read a hand or an I-beam into a crosshair. No `cursor` at all means no pointer was drawn.
+
+The pointer never counts as a change: `--verify` compares pictures without it, so `changed` is
+never the pointer moving onto a button. `--no-cursor` leaves it out of one capture, when you need a
+clean picture to compare against something else.
+
 ## Acting on an element
 
 ```bash
